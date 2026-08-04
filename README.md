@@ -38,13 +38,13 @@ Install:
 
 ```bash
 cd /tmp
-wget https://github.com/thorstenkramm/opa/releases/download/0.0.1/opa-0.0.1.tar.gz
-tar xf opa-0.0.1.tar.gz
+wget https://github.com/thorstenkramm/opa/releases/download/0.0.7/opa-0.0.7.tar.gz
+tar xf opa-0.0.7.tar.gz
 sudo mv opa.pyz /usr/local/bin/opa
 sudo chmod +x /usr/local/bin/opa
 sudo mkdir /etc/opa
 sudo mv opa.conf.example /etc/opa/opa.conf
-rm opa-0.0.1.tar.gz
+rm opa-0.0.7.tar.gz
 ```
 
 If you are planning to store backups as single tar.gz files, it's highly recommended to install

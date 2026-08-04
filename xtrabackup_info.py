@@ -14,6 +14,9 @@ _BASE_80 = "https://downloads.percona.com/downloads/Percona-XtraBackup-8.0/Perco
 _BASE_82 = ("https://downloads.percona.com/downloads/Percona-XtraBackup-innovative-release/"
             "Percona-XtraBackup-8.2.0-1/binary/debian")
 _BASE_84 = "https://downloads.percona.com/downloads/Percona-XtraBackup-8.4/Percona-XtraBackup-8.4.0-3/binary/debian"
+# Debian 13 (trixie) only has builds starting at these later point releases
+_BASE_80_TRIXIE = "https://downloads.percona.com/downloads/Percona-XtraBackup-8.0/Percona-XtraBackup-8.0.35-36/binary/debian"
+_BASE_84_TRIXIE = "https://downloads.percona.com/downloads/Percona-XtraBackup-8.4/Percona-XtraBackup-8.4.0-6/binary/debian"
 
 XTRABACKUP_VERSION_MAP = {
     "debian": {
@@ -33,6 +36,12 @@ XTRABACKUP_VERSION_MAP = {
                 "8.0": f"{_BASE_80}/bookworm/x86_64/percona-xtrabackup-80_8.0.35-33-1.bookworm_amd64.deb",
                 "8.2": f"{_BASE_82}/bookworm/x86_64/percona-xtrabackup-82_8.2.0-1-1.bookworm_amd64.deb",
                 "8.4": f"{_BASE_84}/bookworm/x86_64/percona-xtrabackup-84_8.4.0-3-1.bookworm_amd64.deb"
+            }
+        },
+        "13": {  # trixie (XtraBackup 2.4 and 8.2 are not built for trixie)
+            "mysql": {
+                "8.0": f"{_BASE_80_TRIXIE}/trixie/x86_64/percona-xtrabackup-80_8.0.35-36-1.trixie_amd64.deb",
+                "8.4": f"{_BASE_84_TRIXIE}/trixie/x86_64/percona-xtrabackup-84_8.4.0-6-1.trixie_amd64.deb"
             }
         }
     },
