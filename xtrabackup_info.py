@@ -15,8 +15,10 @@ _BASE_82 = ("https://downloads.percona.com/downloads/Percona-XtraBackup-innovati
             "Percona-XtraBackup-8.2.0-1/binary/debian")
 _BASE_84 = "https://downloads.percona.com/downloads/Percona-XtraBackup-8.4/Percona-XtraBackup-8.4.0-3/binary/debian"
 # Debian 13 (trixie) only has builds starting at these later point releases
-_BASE_80_TRIXIE = "https://downloads.percona.com/downloads/Percona-XtraBackup-8.0/Percona-XtraBackup-8.0.35-36/binary/debian"
-_BASE_84_TRIXIE = "https://downloads.percona.com/downloads/Percona-XtraBackup-8.4/Percona-XtraBackup-8.4.0-6/binary/debian"
+_BASE_80_TRIXIE = ("https://downloads.percona.com/downloads/Percona-XtraBackup-8.0/"
+                   "Percona-XtraBackup-8.0.35-36/binary/debian")
+_BASE_84_TRIXIE = ("https://downloads.percona.com/downloads/Percona-XtraBackup-8.4/"
+                   "Percona-XtraBackup-8.4.0-6/binary/debian")
 
 XTRABACKUP_VERSION_MAP = {
     "debian": {
