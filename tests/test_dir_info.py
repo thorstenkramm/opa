@@ -53,7 +53,7 @@ class TestDirInfoFunctions(unittest.TestCase):
 
         self.assertEqual(size, 12345 * 1024)  # Mock returns bytes,
         mock_run.assert_called_once_with(
-            ['du', '-sk', '/fake/dir'],
+            ['du', '-skx', '/fake/dir'],
             capture_output=True,
             text=True,
             check=True,
@@ -69,14 +69,14 @@ class TestDirInfoFunctions(unittest.TestCase):
         mock_process.returncode = 0
         mock_run.return_value = mock_process
 
-        with self.assertRaisesRegex(ValueError, "'du -sk /fake/dir' produced empty output."):
+        with self.assertRaisesRegex(ValueError, "'du -skx /fake/dir' produced empty output."):
             get_dir_size("/fake/dir")
 
     @patch('subprocess.run')
     def test_get_dir_size_subprocess_error(self, mock_run):
         """Test get_dir_size when subprocess raises CalledProcessError."""
         mock_run.side_effect = subprocess.CalledProcessError(
-            cmd=['du', '-sk', '/fake/dir'],
+            cmd=['du', '-skx', '/fake/dir'],
             returncode=1,
             stderr="du: cannot access '/fake/dir': No such file or directory"
         )

@@ -41,11 +41,18 @@ def get_dir_size(dir_path: str) -> int:
     :param dir_path:
     :return:
     """
-    # Execute du -sb <dir_path>
+    # Execute du -skx <dir_path>
     # -s: summarize - display only a total for the directory
     # -k: kilobytes - print size in kilobytes
+    # -x: one-file-system - do not descend into directories on other
+    #     filesystems. Without it, du would follow nested mounts (e.g. NFS
+    #     snapshot mounts such as NetApp's .snapshot/ below the MySQL data
+    #     directory), which inflates the reported size, slows the scan down
+    #     massively and makes du exit non-zero whenever such a mount
+    #     disappears while it is being traversed.
+    command = ['du', '-skx', dir_path]
     result = subprocess.run(
-        ['du', '-sk', dir_path],
+        command,
         capture_output=True,
         text=True,
         check=True,  # Raise CalledProcessError on non-zero exit status
@@ -54,7 +61,7 @@ def get_dir_size(dir_path: str) -> int:
     # Output is typically "SIZE\tPATH"
     output = result.stdout.strip()
     if not output:
-        raise ValueError(f"'du -sk {dir_path}' produced empty output.")
+        raise ValueError(f"'{' '.join(command)}' produced empty output.")
     dir_size_str = output.split()[0]
 
     return int(dir_size_str) * 1024
