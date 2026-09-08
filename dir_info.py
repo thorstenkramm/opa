@@ -1,3 +1,4 @@
+import logging
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime
@@ -55,14 +56,27 @@ def get_dir_size(dir_path: str) -> int:
         command,
         capture_output=True,
         text=True,
-        check=True,  # Raise CalledProcessError on non-zero exit status
         encoding='utf-8'
     )
     # Output is typically "SIZE\tPATH"
     output = result.stdout.strip()
-    if not output:
-        raise ValueError(f"'{' '.join(command)}' produced empty output.")
-    dir_size_str = output.split()[0]
+    stderr = result.stderr.strip() if result.stderr else ''
+    fields = output.split()
+    if not fields or not fields[0].isdigit():
+        raise ValueError(
+            f"'{' '.join(command)}' produced no usable output "
+            f"(exit code {result.returncode}): {stderr}"
+        )
+    if result.returncode != 0:
+        # du signals partial failures (files vanishing mid-scan, unreadable
+        # subdirectories) with a non-zero exit code but still prints the
+        # total. Prefer an approximate size over failing the whole backup;
+        # note that the total is short by whatever du could not read.
+        logging.getLogger('opa.dir_info').warning(
+            f"'{' '.join(command)}' exited with code {result.returncode}, "
+            f"reported size may be incomplete: {stderr}"
+        )
+    dir_size_str = fields[0]
 
     return int(dir_size_str) * 1024
 

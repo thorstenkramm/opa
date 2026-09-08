@@ -5,7 +5,6 @@ import shutil
 import tempfile
 import time
 import datetime
-import subprocess
 
 # Import the module and classes/functions to test
 from dir_info import DirInfo, get_dir_info, get_dir_size, get_dir_last_change
@@ -56,7 +55,6 @@ class TestDirInfoFunctions(unittest.TestCase):
             ['du', '-skx', '/fake/dir'],
             capture_output=True,
             text=True,
-            check=True,
             encoding='utf-8'
         )
 
@@ -69,19 +67,50 @@ class TestDirInfoFunctions(unittest.TestCase):
         mock_process.returncode = 0
         mock_run.return_value = mock_process
 
-        with self.assertRaisesRegex(ValueError, "'du -skx /fake/dir' produced empty output."):
+        with self.assertRaisesRegex(ValueError, "produced no usable output"):
             get_dir_size("/fake/dir")
 
     @patch('subprocess.run')
-    def test_get_dir_size_subprocess_error(self, mock_run):
-        """Test get_dir_size when subprocess raises CalledProcessError."""
-        mock_run.side_effect = subprocess.CalledProcessError(
-            cmd=['du', '-skx', '/fake/dir'],
-            returncode=1,
-            stderr="du: cannot access '/fake/dir': No such file or directory"
-        )
+    def test_get_dir_size_non_numeric_output(self, mock_run):
+        """Test get_dir_size when 'du' prints something unparseable."""
+        mock_process = MagicMock()
+        mock_process.stdout = "du: illegal option -- x\n"
+        mock_process.stderr = ""
+        mock_process.returncode = 64
+        mock_run.return_value = mock_process
 
-        with self.assertRaises(subprocess.CalledProcessError):
+        with self.assertRaisesRegex(ValueError, "produced no usable output"):
+            get_dir_size("/fake/dir")
+
+    @patch('subprocess.run')
+    def test_get_dir_size_partial_failure_returns_size(self, mock_run):
+        """du exits non-zero on partial failures but still prints the total.
+
+        The size must be used instead of failing the whole backup.
+        """
+        mock_process = MagicMock()
+        mock_process.stdout = "12345\t/fake/dir\n"
+        mock_process.stderr = "du: cannot access '/fake/dir/#sql-1.frm': No such file or directory"
+        mock_process.returncode = 1
+        mock_run.return_value = mock_process
+
+        with self.assertLogs('opa.dir_info', level='WARNING') as log_ctx:
+            size = get_dir_size("/fake/dir")
+
+        self.assertEqual(size, 12345 * 1024)
+        self.assertIn("may be incomplete", "\n".join(log_ctx.output))
+        self.assertIn("#sql-1.frm", "\n".join(log_ctx.output))
+
+    @patch('subprocess.run')
+    def test_get_dir_size_hard_failure_raises(self, mock_run):
+        """A non-zero exit with no usable total must still raise."""
+        mock_process = MagicMock()
+        mock_process.stdout = ""
+        mock_process.stderr = "du: cannot access '/fake/dir': No such file or directory"
+        mock_process.returncode = 1
+        mock_run.return_value = mock_process
+
+        with self.assertRaisesRegex(ValueError, "exit code 1"):
             get_dir_size("/fake/dir")
 
     # --- Tests for get_dir_last_change ---
