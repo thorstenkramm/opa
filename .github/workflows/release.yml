@@ -17,6 +17,33 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Verify README references this version
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          ASSET="opa-${TAG}.tar.gz"
+
+          # The install instructions must point at the release being built.
+          if ! grep -qF "releases/download/${TAG}/${ASSET}" README.md; then
+            echo "::error file=README.md::Install instructions do not link ${ASSET}"
+            exit 1
+          fi
+
+          # Catch partially updated instructions: every version-like
+          # reference in the README has to be the version being released.
+          STALE=0
+          VERSIONS=$(grep -oE '(releases/download/|opa-)[0-9]+\.[0-9]+\.[0-9]+' README.md |
+            grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | sort -u)
+          for VERSION in ${VERSIONS}; do
+            if [ "${VERSION}" != "${TAG}" ]; then
+              echo "::error file=README.md::README references version ${VERSION}, releasing ${TAG}"
+              STALE=1
+            fi
+          done
+          [ "${STALE}" -eq 0 ]
+
+          echo "README.md references ${TAG}."
+
       - name: Install dependencies
         run: |
           export DEBIAN_FRONTEND=noninteractive
