@@ -1,7 +1,8 @@
+import fcntl
 import os
 import shutil
+from contextlib import contextmanager
 from datetime import datetime
-import glob
 import re
 import json
 from dataclasses import dataclass
@@ -10,6 +11,11 @@ from dir_info import get_dir_info, DirInfo
 from utils import swap_file_for_link
 
 DIR_PREFIX = 'opa'
+INCOMPLETE = '.incomplete'
+
+
+class BackupInProgressError(RuntimeError):
+    pass
 
 
 @dataclass
@@ -20,20 +26,33 @@ class BackupInfo():
 
 
 class StoreManager:
-    def __init__(self, backup_dir: str):
-        """
-        Initialize a new folder in backup_dir that will hold the xtrabackup backup files and the log file.
-        Directory names consist of the dir prefix and the current date in format YYYYMMDD-hhmmss
-        Returns the full path to the created directory.
-        :param backup_dir:
-        :return: str
-        """
-        self.backup_dir = backup_dir
-        self.link_type = 'hard'
+    @classmethod
+    @contextmanager
+    def open(cls, backup_dir: str):
+        """Lock the destination before inspecting or changing any backups."""
+        with open(os.path.join(backup_dir, '.opa.lock'), 'a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as e:
+                raise BackupInProgressError(f"Another backup is running in {backup_dir}") from e
+            # Close rather than explicitly unlock: surviving writers inherit this descriptor.
+            yield cls(backup_dir, lock.fileno())
 
-        # Ensure base directory exists
-        if not os.path.exists(backup_dir):
-            raise ValueError(f"Base directory '{backup_dir}' does not exist")
+    def __init__(self, backup_dir: str, lock_fd: int):
+        self.backup_dir = backup_dir
+        self.lock_fd = lock_fd
+        self.link_type = 'hard'
+        self.recovered = []
+        for path in self._get_backup_dirs():
+            marker = os.path.join(path, INCOMPLETE)
+            if not os.path.isfile(marker) or os.path.islink(marker):
+                continue
+            if os.path.lexists(os.path.join(path, 'info.json')):
+                continue
+            before = shutil.disk_usage(backup_dir).free
+            shutil.rmtree(path)
+            reclaimed = max(0, shutil.disk_usage(backup_dir).free - before)
+            self.recovered.append((path, reclaimed))
 
         # Get the directory of the previous backup
         try:
@@ -47,28 +66,14 @@ class StoreManager:
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         current_dir = os.path.join(backup_dir, f"{DIR_PREFIX}_{timestamp}")
 
-        # Create directory with proper error handling
-        try:
-            # First ensure parent directory exists
-            parent_dir = os.path.dirname(current_dir)
-            if not os.path.exists(parent_dir):
-                os.makedirs(parent_dir, mode=0o755)
-
-            # Now create the backup directory
-            os.makedirs(current_dir, mode=0o755, exist_ok=False)
-        except FileExistsError:
-            # Directory already exists, this is ok
+        # Never mark an existing backup, even on a timestamp collision.
+        os.mkdir(current_dir, mode=0o755)
+        with open(os.path.join(current_dir, INCOMPLETE), 'x'):
             pass
-        except PermissionError as e:
-            raise RuntimeError(f"Permission denied creating backup directory {current_dir}: {e}")
-        except OSError as e:
-            raise RuntimeError(f"Failed to create backup directory {current_dir}: {e}")
+        self.current_dir = get_dir_info(current_dir)
 
-        # Verify directory was created successfully
-        if not os.path.exists(current_dir):
-            raise RuntimeError(f"Backup directory {current_dir} was not created successfully")
-
-        self.current_dir = get_dir_info(os.path.join(backup_dir, f"{DIR_PREFIX}_{timestamp}"))
+    def mark_complete(self):
+        os.unlink(os.path.join(self.current_dir.path, INCOMPLETE))
 
     def store_backup_info(self, mysql_data_dir_bytes_used: int):
         """
@@ -167,18 +172,14 @@ class StoreManager:
         Returns a list of sub directories in backup_dir, oldest first
         :return:
         """
-        # Get all potential backup directories
-        all_dirs = glob.glob(os.path.join(self.backup_dir, f"{DIR_PREFIX}_*"))
-        # Filter directories using regex pattern to match only the specific format
-        pattern = re.compile(DIR_PREFIX + r'_\d{8}-\d{6}$')
-        backup_dirs = [d for d in all_dirs if pattern.search(os.path.basename(d))]
-        # Sort the directories (oldest first)
-        backup_dirs.sort()
-
-        return backup_dirs
+        pattern = re.compile(DIR_PREFIX + r'_[0-9]{8}-[0-9]{6}')
+        with os.scandir(self.backup_dir) as entries:
+            return sorted(entry.path for entry in entries
+                          if pattern.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False))
 
     def _cleanup(self, versions: int) -> list[str]:
-        backup_dirs = self._get_backup_dirs()
+        backup_dirs = [path for path in self._get_backup_dirs()
+                       if not os.path.lexists(os.path.join(path, INCOMPLETE))]
         removed = []
 
         # Remove oldest directories if we have more than the specified versions

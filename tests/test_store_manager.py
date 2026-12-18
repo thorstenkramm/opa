@@ -1,16 +1,83 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch, mock_open, MagicMock
 from datetime import datetime
-from store_manager import StoreManager  # Assuming StoreManager is the class containing the method
+from store_manager import BackupInProgressError, StoreManager
+from xtrabackup import XtraBackup
+
+
+class TestBackupRecovery(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def test_interrupted_backup_and_lock(self):
+        with StoreManager.open(self.root) as store:
+            path = Path(store.current_dir.path)
+            (path / 'backup.tar.gz').write_bytes(b'partial')
+            with self.assertRaises(BackupInProgressError):
+                with StoreManager.open(self.root):
+                    self.fail('Concurrent backup acquired the lock')
+            self.assertTrue((path / 'backup.tar.gz').exists())
+
+        with patch('shutil.disk_usage', side_effect=[MagicMock(free=n) for n in (10, 110, 110)]):
+            with StoreManager.open(self.root) as retry:
+                self.assertEqual(retry.recovered, [(str(path), 100)])
+                self.assertEqual(retry.current_dir.bytes_free, 110)
+                self.assertEqual(retry.previous_dir.path, '')
+                self.assertFalse((path / 'backup.tar.gz').exists())
+
+    def test_recovery_protects_existing_backups_and_links(self):
+        legacy = self.root / 'opa_20250101-010000'
+        completed = self.root / 'opa_20250102-010000'
+        other = self.root / 'opa_other'
+        for path in (legacy, completed, other):
+            path.mkdir()
+        (completed / 'info.json').write_text('{}')
+        (completed / '.incomplete').touch()
+        (other / '.incomplete').touch()
+        (self.root / 'opa_20250103-010000').symlink_to(other)
+        (legacy / '.incomplete').symlink_to(other / '.incomplete')
+        with StoreManager.open(self.root) as store:
+            self.assertEqual(store.recovered, [])
+            self.assertEqual(store.previous_dir.path, str(completed))
+            self.assertTrue(legacy.exists())
+            self.assertTrue(other.exists())
+
+    @patch('xtrabackup.MySQLInfo')
+    def test_only_successful_compression_completes_backup(self, mysql):
+        mysql.return_value.data_dir.bytes_used = 100
+        mysql.return_value.get_databases_size.return_value = 100
+        config = MagicMock(streamcompress=False, prepare=False, tgz=True)
+        with StoreManager.open(self.root) as store:
+            marker = Path(store.current_dir.path) / '.incomplete'
+            backup = XtraBackup(config, store, MagicMock())
+            backup._execute_regular = MagicMock(return_value=True)
+            backup._compress_to_tgz = MagicMock(side_effect=[False, True])
+            self.assertEqual(backup.execute().failed, 1)
+            self.assertTrue(marker.exists())
+            self.assertEqual(backup.execute().successful, 1)
+            self.assertFalse(marker.exists())
+            self.assertTrue((self.root / 'last' / 'info.json').exists())
+
+    def test_cleanup_before_reserves_one_slot(self):
+        previous = self.root / 'opa_20250101-010000'
+        previous.mkdir()
+        with StoreManager.open(self.root) as store:
+            self.assertEqual(store.cleanup_before(2), [])
+            self.assertTrue(previous.exists())
+            self.assertTrue(Path(store.current_dir.path).exists())
 
 
 class TestStoreManager(unittest.TestCase):
     def setUp(self):
-        # Provide a mock backup directory path
-        backup_dir = '/tmp'
-
-        # Setup a StoreManager instance with the backup_dir parameter
-        self.store_manager = StoreManager(backup_dir=backup_dir)
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        session = StoreManager.open(temp.name)
+        self.store_manager = session.__enter__()
+        self.addCleanup(session.__exit__, None, None, None)
 
         # Mocking an object for previous_dir
         self.store_manager.previous_dir = type('', (), {})()

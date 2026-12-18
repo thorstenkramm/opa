@@ -89,6 +89,23 @@ Edit `/etc/opa/opa.conf` to your needs. Then run `opa` from cron.
 
 Adding a user to the `mysql` user group is usually not sufficient because the mysql data directory hase mode 0700.
 
+### Interrupted backups
+
+The file `backup_dir/.opa.lock` stays on disk between runs. Its presence does
+not block backups. OPA uses `flock()` to ask the operating system for an
+exclusive lock on the file. A second run using the same destination exits
+immediately if another process still holds the lock.
+
+The operating system releases the lock when the last process holding it exits
+or the system reboots. After a reboot, OPA can reuse the existing file and
+clean up the interrupted backup automatically. Do not delete `.opa.lock`.
+
+OPA marks new backup directories with `.incomplete` until all backup steps succeed.
+Before checking free space, the next run removes marked `opa_YYYYMMDD-HHMMSS`
+directories without `info.json` and logs the paths and observed increase in free
+space. This recovery runs independently of `delete_before`. Backups from older
+versions without a marker remain subject only to normal retention.
+
 ## Restore
 
 ### From streamcompress
@@ -150,4 +167,4 @@ phases of the backup process.
 Refer to the [example of the configuration file](./opa.conf.example) for more details and all options.
 
 When running opa in debug logging mode, stdout of the condition command is written to the opa log.
-In info logging mode, only the exit code of commands is logged. Errors (stderr) are always logged. 
+In info logging mode, only the exit code of commands is logged. Errors (stderr) are always logged.

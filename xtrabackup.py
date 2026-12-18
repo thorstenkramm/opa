@@ -64,6 +64,7 @@ class XtraBackup:
                     success = self._compress_to_tgz()
 
             if success:
+                self.store_manager.mark_complete()
                 self.logger.info("XtraBackup completed successfully")
                 self.store_manager.store_backup_info(self.mysql_info.data_dir.bytes_used)
                 self.store_manager.link_to_last_dir()
@@ -125,6 +126,7 @@ class XtraBackup:
         try:
             result = subprocess.run(
                 cmd,
+                pass_fds=(self.store_manager.lock_fd,),
                 capture_output=True,
                 text=True,
                 check=False,
@@ -168,6 +170,7 @@ class XtraBackup:
         try:
             result = subprocess.run(
                 cmd,
+                pass_fds=(self.store_manager.lock_fd,),
                 capture_output=True,
                 text=True,
                 check=False
@@ -224,6 +227,7 @@ class XtraBackup:
             with open(output_file, 'wb') as outfile:
                 result = subprocess.run(
                     cmd,
+                    pass_fds=(self.store_manager.lock_fd,),
                     stdout=outfile,
                     stderr=subprocess.PIPE,
                     text=False,
@@ -276,6 +280,7 @@ class XtraBackup:
         try:
             result = subprocess.run(
                 cmd,
+                pass_fds=(self.store_manager.lock_fd,),
                 shell=True,
                 capture_output=True,
                 text=True,

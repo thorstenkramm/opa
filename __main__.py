@@ -6,7 +6,7 @@ import sys
 from xtrabackup import XtraBackup, BackupResult, NotEnoughDiskSpaceError
 from config import get_config
 from logger import new_logger
-from store_manager import StoreManager
+from store_manager import StoreManager, BackupInProgressError
 from zabbix_sender import ZabbixSender
 from version import get_version
 from conditions_manager import ConditionsManager
@@ -223,15 +223,20 @@ def main():
 
         sys.exit(0 if is_valid else 1)
 
-    # Initialize logger with appropriate log level
+    try:
+        with StoreManager.open(config.backup_dir) as store_manager:
+            run_backup(args, config, store_manager)
+    except (BackupInProgressError, OSError) as e:
+        sys.exit(f"ERROR: {e}")
+
+
+def run_backup(args, config, store_manager):
     log_level = "debug" if args.debug else config.log_level
-
-    # Initialize the store manage that handles all backup directories
-    store_manager = StoreManager(config.backup_dir)
-
     # Initialize the logger
     log_file = os.path.join(store_manager.current_dir.path, "opa.log")
     logger = new_logger(log_file, log_level)
+    for path, reclaimed in store_manager.recovered:
+        logger.info(f"Removed incomplete backup {path}; reclaimed {reclaimed} bytes")
     logger.debug(f"Using configuration file: {args.config}")
     if args.debug:
         logger.debug("Debug mode enabled via command line argument")
@@ -311,7 +316,7 @@ def main():
         logger.error(e)
 
     # Clean up after doing the backup, if desired
-    if not config.delete_before:
+    if backup_result.successful and not config.delete_before:
         removed = store_manager.cleanup_after(config.versions)
         logger.info(f"Removed old backup directories: {removed}")
 

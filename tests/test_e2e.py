@@ -2,6 +2,7 @@ import time
 import unittest
 import subprocess
 import os
+from pathlib import Path
 
 
 class TestEndToEnd(unittest.TestCase):
@@ -66,9 +67,17 @@ class TestEndToEnd(unittest.TestCase):
         subprocess.run(f"sh {self.installer_file}", shell=True, check=True)
 
     def test_01_regular(self):
+        orphan = Path(self.backup_dir) / 'opa_20000101-000000'
+        (orphan / 'backup').mkdir(parents=True)
+        (orphan / '.incomplete').touch()
+        (orphan / 'backup.tar.gz').write_bytes(b'partial')
         self.__run_backup('regular')
 
         log_content = self.__read_log()
+        self.assertFalse(orphan.exists())
+        self.assertIn(f'Removed incomplete backup {orphan};', log_content)
+        self.assertTrue((Path(self.backup_dir) / 'last/info.json').exists())
+        self.assertFalse((Path(self.backup_dir) / 'last/.incomplete').exists())
 
         # Assert no errors found in the log
         self.assertNotIn("Error", log_content, "Errors found in the log file")
